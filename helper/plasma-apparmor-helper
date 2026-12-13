@@ -46,6 +46,17 @@ case "$cmd" in
             dmesg -T 2>/dev/null | grep 'apparmor="DENIED"' | tail -n "$limit" || true
         fi
         ;;
+    logs)
+        limit="${arg:-150}"
+        if [[ ! "$limit" =~ ^[0-9]+$ ]] || [ "$limit" -lt 1 ] || [ "$limit" -gt 1000 ]; then
+            limit=150
+        fi
+        if command -v journalctl >/dev/null 2>&1; then
+            journalctl -k --no-pager -o short-iso -n "$limit" -g 'apparmor=' 2>/dev/null || true
+        elif command -v dmesg >/dev/null 2>&1; then
+            dmesg -T 2>/dev/null | grep 'apparmor=' | tail -n "$limit" || true
+        fi
+        ;;
     enforce)
         validate_profile "$arg"
         exec aa-enforce -- "$arg"

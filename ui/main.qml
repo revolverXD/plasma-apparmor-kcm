@@ -13,6 +13,8 @@ KCM.SimpleKCM {
     property int currentTab: 0
     property string searchQuery: ""
     property string modeFilter: "all"
+    property string logFilter: "ALL"
+    property bool showRawLogs: false
 
     actions: [
         Kirigami.Action {
@@ -21,7 +23,7 @@ KCM.SimpleKCM {
             enabled: !kcm.busy && kcm.kernelEnabled && kcm.toolsInstalled
             onTriggered: {
                 if (root.currentTab === 2) {
-                    kcm.refreshDenials()
+                    kcm.refreshLogs()
                 } else {
                     kcm.refreshPrivilegedStatus()
                 }
@@ -62,6 +64,19 @@ KCM.SimpleKCM {
                 item.status.toLowerCase().indexOf(q) === -1) {
                 continue
             }
+            out.push(item)
+        }
+        return out
+    }
+
+    function filteredLogs() {
+        var out = []
+        var q = root.searchQuery.toLowerCase().trim()
+        var list = kcm.logs
+        for (var i = 0; i < list.length; ++i) {
+            var item = list[i]
+            if (root.logFilter !== "ALL" && item.event !== root.logFilter) continue
+            if (q.length > 0 && item.raw.toLowerCase().indexOf(q) === -1) continue
             out.push(item)
         }
         return out
@@ -224,27 +239,28 @@ KCM.SimpleKCM {
                     Layout.fillWidth: true
                     checkable: true
                     checked: root.currentTab === 2
-                    text: i18n("Denials (%1)", kcm.denials.length)
+                    text: kcm.deniedLogCount > 0
+                        ? i18n("Logs (%1 · %2 denied)", kcm.logs.length, kcm.deniedLogCount)
+                        : i18n("Logs (%1)", kcm.logs.length)
                     onClicked: {
                         root.currentTab = 2
-                        if (kcm.denials.length === 0) {
-                            kcm.refreshDenials()
+                        if (kcm.logs.length === 0) {
+                            kcm.refreshLogs()
                         }
                     }
                 }
             }
 
-            // Search + filter bar (for Profiles & Processes)
+            // Search + filter bar
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.currentTab === 0 || root.currentTab === 1
                 spacing: Kirigami.Units.smallSpacing
 
                 Kirigami.SearchField {
                     Layout.fillWidth: true
                     placeholderText: root.currentTab === 0
                         ? i18n("Filter profiles...")
-                        : i18n("Filter processes...")
+                        : (root.currentTab === 1 ? i18n("Filter processes...") : i18n("Filter audit logs..."))
                     onTextChanged: root.searchQuery = text
                 }
 
@@ -258,6 +274,18 @@ KCM.SimpleKCM {
                     ]
                     textRole: "label"
                     onActivated: root.modeFilter = model[currentIndex].value
+                }
+
+                QQC2.ComboBox {
+                    visible: root.currentTab === 2
+                    model: [
+                        { label: i18n("All Events"), value: "ALL" },
+                        { label: i18n("Denied"), value: "DENIED" },
+                        { label: i18n("Allowed"), value: "ALLOWED" },
+                        { label: i18n("Status"), value: "STATUS" }
+                    ]
+                    textRole: "label"
+                    onActivated: root.logFilter = model[currentIndex].value
                 }
             }
 
@@ -373,7 +401,7 @@ KCM.SimpleKCM {
                 }
             }
 
-            // TAB 2: Denials
+            // TAB 2: AppArmor Audit Logs
             ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.currentTab === 2
@@ -381,29 +409,36 @@ KCM.SimpleKCM {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        text: i18n("Recent AppArmor audit denials (newest first)")
-                        opacity: 0.8
+                    spacing: Kirigami.Units.smallSpacing
+
+                    QQC2.CheckBox {
+                        text: i18n("Show raw audit lines")
+                        checked: root.showRawLogs
+                        onToggled: root.showRawLogs = checked
                     }
+
+                    Item { Layout.fillWidth: true }
+
                     QQC2.Button {
                         icon.name: "view-refresh"
-                        text: i18n("Refresh Denials")
+                        text: i18n("Refresh Logs")
                         enabled: !kcm.busy
-                        onClicked: kcm.refreshDenials()
+                        onClicked: kcm.refreshLogs()
                     }
                 }
 
                 Kirigami.PlaceholderMessage {
                     Layout.fillWidth: true
-                    visible: kcm.denials.length === 0
+                    visible: root.filteredLogs().length === 0
                     icon.name: "checkmark"
-                    text: i18n("No Denials Recorded")
-                    explanation: i18n("No apparmor=\"DENIED\" entries were found in the kernel log for this boot.")
+                    text: i18n("No Matching Log Entries")
+                    explanation: root.logFilter === "DENIED"
+                        ? i18n("No apparmor=\"DENIED\" entries were found in the kernel log.")
+                        : i18n("Click Refresh Logs to load recent AppArmor audit events from the kernel journal.")
                 }
 
                 Repeater {
-                    model: root.currentTab === 2 ? kcm.denials : []
+                    model: root.currentTab === 2 ? root.filteredLogs() : []
 
                     delegate: Kirigami.AbstractCard {
                         required property var modelData
@@ -414,13 +449,27 @@ KCM.SimpleKCM {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                spacing: Kirigami.Units.smallSpacing
+
+                                QQC2.Label {
+                                    text: modelData.event
+                                    font.bold: true
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    color: modelData.event === "DENIED"
+                                        ? Kirigami.Theme.negativeTextColor
+                                        : (modelData.event === "ALLOWED"
+                                            ? Kirigami.Theme.neutralTextColor
+                                            : Kirigami.Theme.positiveTextColor)
+                                }
+
                                 QQC2.Label {
                                     Layout.fillWidth: true
-                                    text: modelData.profile + " — " + modelData.operation
+                                    text: (modelData.profile.length > 0 ? modelData.profile : modelData.comm)
+                                        + (modelData.operation.length > 0 ? " — " + modelData.operation : "")
                                     font.bold: true
-                                    color: Kirigami.Theme.negativeTextColor
                                     elide: Text.ElideMiddle
                                 }
+
                                 QQC2.Label {
                                     text: modelData.time
                                     opacity: 0.65
@@ -431,9 +480,21 @@ KCM.SimpleKCM {
                             QQC2.Label {
                                 Layout.fillWidth: true
                                 visible: modelData.name.length > 0
-                                text: i18n("Target: %1 (requested: %2, denied: %3)",
+                                text: modelData.requested.length > 0
+                                    ? i18n("Target: %1 (requested: %2, denied: %3)",
                                            modelData.name, modelData.requested, modelData.denied)
+                                    : i18n("Target: %1", modelData.name)
                                 wrapMode: Text.WrapAnywhere
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            }
+
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                visible: root.showRawLogs
+                                text: modelData.raw
+                                wrapMode: Text.WrapAnywhere
+                                opacity: 0.75
+                                font.family: "monospace"
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize
                             }
                         }

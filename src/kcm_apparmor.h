@@ -31,6 +31,8 @@ class AppArmorKcm : public KQuickConfigModule
     Q_PROPERTY(QVariantList profiles READ profiles NOTIFY dataChanged)
     Q_PROPERTY(QVariantList processes READ processes NOTIFY dataChanged)
     Q_PROPERTY(QVariantList denials READ denials NOTIFY denialsChanged)
+    Q_PROPERTY(QVariantList logs READ logs NOTIFY logsChanged)
+    Q_PROPERTY(int deniedLogCount READ deniedLogCount NOTIFY logsChanged)
 
 public:
     explicit AppArmorKcm(QObject *parent, const KPluginMetaData &data);
@@ -55,10 +57,13 @@ public:
     QVariantList profiles() const { return m_profiles; }
     QVariantList processes() const { return m_processes; }
     QVariantList denials() const { return m_denials; }
+    QVariantList logs() const { return m_logs; }
+    int deniedLogCount() const { return m_deniedLogCount; }
 
     Q_INVOKABLE void refreshBasicStatus();
     Q_INVOKABLE void refreshPrivilegedStatus();
     Q_INVOKABLE void refreshDenials();
+    Q_INVOKABLE void refreshLogs();
     Q_INVOKABLE void setProfileMode(const QString &profile, const QString &mode);
     Q_INVOKABLE void reloadAllProfiles();
     Q_INVOKABLE void toggleServiceEnabled(bool enable);
@@ -68,6 +73,7 @@ Q_SIGNALS:
     void statusChanged();
     void dataChanged();
     void denialsChanged();
+    void logsChanged();
     void busyChanged();
     void messageChanged();
 
@@ -75,6 +81,7 @@ private:
     void runHelper(const QStringList &args, std::function<void(int, const QString &, const QString &)> callback);
     void parseAaStatusJson(const QByteArray &jsonData);
     void parseDenialsOutput(const QString &output);
+    void parseLogsOutput(const QString &output);
     void setBusy(bool b);
     void setMessage(const QString &msg, bool isError = false);
 
@@ -98,4 +105,6 @@ private:
     QVariantList m_profiles;
     QVariantList m_processes;
     QVariantList m_denials;
+    QVariantList m_logs;
+    int m_deniedLogCount = 0;
 };

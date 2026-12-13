@@ -272,6 +272,62 @@ void AppArmorKcm::parseDenialsOutput(const QString &output)
     }
 }
 
+void AppArmorKcm::refreshLogs()
+{
+    runHelper({QStringLiteral("logs"), QStringLiteral("200")},
+              [this](int code, const QString &out, const QString &err) {
+                  if (code != 0) {
+                      if (code != 126 && code != 127) {
+                          setMessage(err.isEmpty() ? QStringLiteral("Failed to read AppArmor logs.") : err, true);
+                      }
+                      return;
+                  }
+                  parseLogsOutput(out);
+                  Q_EMIT logsChanged();
+                  Q_EMIT denialsChanged();
+                  setMessage(m_logs.isEmpty()
+                                 ? QStringLiteral("No AppArmor audit entries recorded in this boot.")
+                                 : QStringLiteral("Loaded %1 AppArmor log entries (%2 denied).")
+                                       .arg(m_logs.size())
+                                       .arg(m_deniedLogCount),
+                             false);
+              });
+}
+
+void AppArmorKcm::parseLogsOutput(const QString &output)
+{
+    m_logs.clear();
+    m_denials.clear();
+    m_deniedLogCount = 0;
+
+    const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    // Newest first
+    for (int i = lines.size() - 1; i >= 0; --i) {
+        const QString &line = lines.at(i);
+        const QString event = extractField(line, QStringLiteral("apparmor"));
+        if (event.isEmpty()) {
+            continue;
+        }
+        QVariantMap entry;
+        const int sp = line.indexOf(QLatin1Char(' '));
+        entry.insert(QStringLiteral("time"), sp > 0 ? line.left(sp) : QString());
+        entry.insert(QStringLiteral("event"), event);
+        entry.insert(QStringLiteral("profile"), extractField(line, QStringLiteral("profile")));
+        entry.insert(QStringLiteral("operation"), extractField(line, QStringLiteral("operation")));
+        entry.insert(QStringLiteral("name"), extractField(line, QStringLiteral("name")));
+        entry.insert(QStringLiteral("requested"), extractField(line, QStringLiteral("requested_mask")));
+        entry.insert(QStringLiteral("denied"), extractField(line, QStringLiteral("denied_mask")));
+        entry.insert(QStringLiteral("comm"), extractField(line, QStringLiteral("comm")));
+        entry.insert(QStringLiteral("raw"), line);
+        m_logs.append(entry);
+
+        if (event == QLatin1String("DENIED")) {
+            m_deniedLogCount++;
+            m_denials.append(entry);
+        }
+    }
+}
+
 void AppArmorKcm::setProfileMode(const QString &profile, const QString &mode)
 {
     if (mode != QLatin1String("enforce") && mode != QLatin1String("complain") && mode != QLatin1String("disable")) {
