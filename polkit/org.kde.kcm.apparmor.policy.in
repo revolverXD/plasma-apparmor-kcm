@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Plasma AppArmor KCM</vendor>
+  <vendor_url>https://gitlab.com/apparmor/apparmor</vendor_url>
+  <action id="org.kde.kcm.apparmor.manage">
+    <description>Manage AppArmor security profiles and inspect status</description>
+    <message>Authentication is required to inspect or modify AppArmor security profiles.</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">@APPARMOR_HELPER_PATH@</annotate>
+  </action>
+</policyconfig>

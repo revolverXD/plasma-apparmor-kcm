@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Description": "Monitor and manage AppArmor security profiles, confined processes, and audit denials",
+        "FormFactors": [
+            "desktop",
+            "tablet",
+            "handset"
+        ],
+        "Icon": "security-high",
+        "Name": "AppArmor"
+    },
+    "X-KDE-Keywords": "apparmor,security,lsm,mac,profiles,enforce,complain,denials,audit,confinement,sandbox",
+    "X-KDE-System-Settings-Parent-Category": "security-privacy",
+    "X-KDE-Weight": 60
+}

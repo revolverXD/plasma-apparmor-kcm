@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Privileged helper for kcm_apparmor (invoked via pkexec under org.kde.kcm.apparmor.manage).
+set -euo pipefail
+
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+
+cmd="${1:-}"
+arg="${2:-}"
+
+validate_profile() {
+    local p="$1"
+    # Allow only standard AppArmor profile names/paths; reject empty, "..", subprofiles "//", or metacharacters
+    if [ -z "$p" ] || [ "${#p}" -gt 256 ]; then
+        echo "Invalid profile name" >&2
+        exit 2
+    fi
+    case "$p" in
+        *..*|*//*|-*)
+            echo "Rejected profile name: $p" >&2
+            exit 2
+            ;;
+    esac
+    if [[ ! "$p" =~ ^[A-Za-z0-9._/@:+-]+$ ]]; then
+        echo "Disallowed characters in profile name: $p" >&2
+        exit 2
+    fi
+}
+
+case "$cmd" in
+    status)
+        if ! command -v aa-status >/dev/null 2>&1; then
+            echo "aa-status not installed" >&2
+            exit 127
+        fi
+        exec aa-status --json
+        ;;
+    denials)
+        limit="${arg:-80}"
+        if [[ ! "$limit" =~ ^[0-9]+$ ]] || [ "$limit" -lt 1 ] || [ "$limit" -gt 500 ]; then
+            limit=80
+        fi
+        if command -v journalctl >/dev/null 2>&1; then
+            journalctl -k --no-pager -o short-iso -n "$limit" -g 'apparmor="DENIED"' 2>/dev/null || true
+        elif command -v dmesg >/dev/null 2>&1; then
+            dmesg -T 2>/dev/null | grep 'apparmor="DENIED"' | tail -n "$limit" || true
+        fi
+        ;;
+    enforce)
+        validate_profile "$arg"
+        exec aa-enforce -- "$arg"
+        ;;
+    complain)
+        validate_profile "$arg"
+        exec aa-complain -- "$arg"
+        ;;
+    disable)
+        validate_profile "$arg"
+        exec aa-disable -- "$arg"
+        ;;
+    reload)
+        if systemctl is-active --quiet apparmor.service 2>/dev/null; then
+            exec systemctl reload apparmor.service
+        elif command -v apparmor_parser >/dev/null 2>&1; then
+            shopt -s nullglob
+            files=()
+            for f in /etc/apparmor.d/*; do
+                [ -f "$f" ] && files+=("$f")
+            done
+            if [ "${#files[@]}" -gt 0 ]; then
+                exec apparmor_parser -r -W "${files[@]}"
+            fi
+        else
+            echo "Neither apparmor.service nor apparmor_parser is available" >&2
+            exit 127
+        fi
+        ;;
+    service-enable)
+        exec systemctl enable --now apparmor.service
+        ;;
+    service-disable)
+        exec systemctl disable apparmor.service
+        ;;
+    *)
+        echo "Usage: plasma-apparmor-helper {status|denials [N]|enforce|complain|disable <profile>|reload|service-enable|service-disable}" >&2
+        exit 2
+        ;;
+esac

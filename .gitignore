@@ -1,0 +1,10 @@
+# Build artifacts
+build/
+*.o
+*.so
+*.a
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+.cache/
+__pycache__/
